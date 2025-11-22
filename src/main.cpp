@@ -9,7 +9,41 @@
 using json = nlohmann::json;
 
 json decode_bencoded_value(const std::string& encoded_value) {
-    if (std::isdigit(encoded_value[0])) {
+    if (encoded_value[0] == 'i') {
+        // Handle bencoded integers: i<number>e
+        if (encoded_value.size() < 3 || encoded_value.back() != 'e') {
+            throw std::runtime_error("Invalid encoded integer: " + encoded_value);
+        }
+        
+        std::string num_str = encoded_value.substr(1, encoded_value.size() - 2);
+        
+        if (num_str.empty()) {
+            throw std::runtime_error("Invalid encoded integer: " + encoded_value);
+        }
+        
+        // Validate the number string
+        if (num_str[0] == '0' && num_str.size() > 1) {
+            throw std::runtime_error("Invalid encoded integer: " + encoded_value);
+        }
+        
+        if (num_str[0] == '-') {
+            if (num_str.size() < 2 || num_str[1] == '0') {
+                throw std::runtime_error("Invalid encoded integer: " + encoded_value);
+            }
+        }
+        
+        // Check if all characters are valid digits (except for optional leading '-')
+        for (size_t i = 0; i < num_str.size(); ++i) {
+            if (i == 0 && num_str[i] == '-') {
+                continue;
+            }
+            if (!std::isdigit(num_str[i])) {
+                throw std::runtime_error("Invalid encoded integer: " + encoded_value);
+            }
+        }
+        
+        return json(std::stoll(num_str));
+    } else if (std::isdigit(encoded_value[0])) {
         // Example: "5:hello" -> "hello"
         size_t colon_index = encoded_value.find(':');
         if (colon_index != std::string::npos) {
