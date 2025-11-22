@@ -8,14 +8,31 @@
 
 using json = nlohmann::json;
 
-json decode_bencoded_integer(const std::string& encoded_value) {
-    if(encoded_value[0] == 'i' && encoded_value.back() == 'e') {
-        std::string number_string = encoded_value.substr(1, encoded_value.size()-2);
-        int64_t number = std::atoll(number_string.c_str());
-        return json(number);
-    } else {
-        throw std::runtime_error("Unhandled encoded value: " + encoded_value);
+long long decode_bencoded_integer(const std::string& encoded_value) {
+    if(encoded_value.size() < 3 || encoded_value[0] != 'i' || encoded_value.back() != 'e') {
+        throw std::runtime_error("invalid Integer Format");
     }
+
+    std::string num = encoded_value.substr(1, encoded_value.size()-2);
+
+    if(num.empty()) {
+        throw std::runtime_error("Empty number");
+    }
+
+    if(num[0] == '0' && num.size() < 2) {
+        throw std::runtime_error("Leading zeros");
+    }
+
+    if(num[0] == '-') {
+        if(num.size() < 2) {
+            throw std::runtime_error("Invalid negtive number");
+        }
+        if(num[1] == '0') {
+            throw std::runtime_error("Leading zero in negative number");
+        }
+    }
+
+    return std::stoll(num);
 }
 
 int main(int argc, char* argv[]) {
@@ -31,8 +48,8 @@ int main(int argc, char* argv[]) {
 
     if(command == "decode") {
         std::string encoded_value = argv[2];
-        json decoded_value = decode_bencoded_integer(encoded_value);
-        std::cout << decoded_value.dump() << std::endl;
+        long long decoded_value = decode_bencoded_integer(encoded_value);
+        std::cout << decoded_value << std::endl;
     } else {
         std::cerr << "Unknown command." << std::endl;
         return 1;
