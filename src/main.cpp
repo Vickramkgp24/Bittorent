@@ -17,6 +17,8 @@ json decode_bencoded_value(const std::string& encoded_value) {
             int64_t number = std::atoll(number_string.c_str());
             std::string str = encoded_value.substr(colon_index + 1, number);
             return json(str);
+        } else if(encoded_value[0] == 'i' && encoded_value.back() == 'e') {
+            return json(std::stoll((encoded_value.substr(1, encoded_value.size()-2))));
         } else {
             throw std::runtime_error("Invalid encoded value: " + encoded_value);
         }
