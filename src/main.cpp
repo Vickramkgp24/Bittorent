@@ -9,7 +9,12 @@
 using json = nlohmann::json;
 
 json decode_bencoded_value(const std::string& encoded_value) {
-    if (std::isdigit(encoded_value[0])) {
+    if (encoded_value[0] == 'i' && encoded_value.back() == 'e') {
+        // Handle bencoded integers: i<number>e
+        std::string number_string = encoded_value.substr(1, encoded_value.size() - 2);
+        int64_t number = std::atoll(number_string.c_str());
+        return json(number);
+    } else if (std::isdigit(encoded_value[0])) {
         // Example: "5:hello" -> "hello"
         size_t colon_index = encoded_value.find(':');
         if (colon_index != std::string::npos) {
