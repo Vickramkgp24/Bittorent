@@ -27,6 +27,7 @@ std::string decode_bencoded_string(const std::string& encoded_value, size_t& ind
     return result;
 }
 
+
 json decode_bencoded_integer(const std::string& encoded_value, size_t& index) {
     std::string num = "";
     if(encoded_value[index] == 'i') {
@@ -64,23 +65,36 @@ json decode_bencoded_list(const std::string& encoded_value, size_t& index) {
     }
     return result;
 }
-
-json decode_bencoded_value(const std::string& encoded_value) {
-    if (std::isdigit(encoded_value[0])) {
+/*
+json decode_bencoded_dictionary(const std::string& encoded_value, size_t& index) {
+    json result = json::object();
+    if(encoded_value[index] == 'd') {
+        index++;
+        if(encoded_value[index] == 'e') {
+            index++;
+            return result;
+        } else if(std::isdigit(encoded_value[index])) {
+            std::string key = decode_bencoded_string(encoded_value, index);
+            std::string value = decode_bencoded_str
+        }
+    }
+}
+*/
+json decode_bencoded_value(const std::string& encoded_value, size_t& index) {
+    if (std::isdigit(encoded_value[index])) {
         // Example: "5:hello" -> "hello"
         size_t colon_index = encoded_value.find(':');
         if (colon_index != std::string::npos) {
-            std::string number_string = encoded_value.substr(0, colon_index);
+            std::string number_string = encoded_value.substr(index, colon_index);
             int64_t number = std::atoll(number_string.c_str());
             std::string str = encoded_value.substr(colon_index + 1, number);
             return json(str);
         } else {
             throw std::runtime_error("Invalid encoded value: " + encoded_value);
         }
-    } else if(encoded_value[0] == 'i' && encoded_value.back() == 'e') {
-            return json(std::stoll((encoded_value.substr(1, encoded_value.size()-2))));
-    } else if(encoded_value[0] == 'l') {
-        size_t index = 0;
+    } else if(encoded_value[index] == 'i' && encoded_value.back() == 'e') {
+            return decode_bencoded_integer(encoded_value, index);
+    } else if(encoded_value[index] == 'l') {
         return decode_bencoded_list(encoded_value, index);
     } else {
         throw std::runtime_error("Unhandled encoded value: " + encoded_value);
@@ -109,7 +123,8 @@ int main(int argc, char* argv[]) {
 
         // TODO: Uncomment the code below to pass the first stage
         std::string encoded_value = argv[2];
-        json decoded_value = decode_bencoded_value(encoded_value);
+        size_t index = 0;
+        json decoded_value = decode_bencoded_value(encoded_value, index);
         std::cout << decoded_value.dump() << std::endl;
     } else {
         std::cerr << "unknown command: " << command << std::endl;
