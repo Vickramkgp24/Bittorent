@@ -8,6 +8,12 @@
 
 using json = nlohmann::json;
 
+json decode_bencoded_value(const std::string& encoded_value, size_t& index);
+json decode_bencoded_dictionary(const std::string& encoded_value, size_t& index);
+json decode_bencoded_integer(const std::string& encoded_value, size_t& index);
+json decode_bencoded_list(const std::string& encoded_value, size_t& index);
+std::string decode_bencoded_string(const std::string& encoded_value, size_t& index);
+
 std::string decode_bencoded_string(const std::string& encoded_value, size_t& index) {
     
     std::string result = "";
@@ -65,39 +71,33 @@ json decode_bencoded_list(const std::string& encoded_value, size_t& index) {
     }
     return result;
 }
-/*
+
 json decode_bencoded_dictionary(const std::string& encoded_value, size_t& index) {
     json result = json::object();
     if(encoded_value[index] == 'd') {
         index++;
-        if(encoded_value[index] == 'e') {
-            index++;
-            return result;
-        } else if(std::isdigit(encoded_value[index])) {
+        while(encoded_value[index] != 'e') {
             std::string key = decode_bencoded_string(encoded_value, index);
-            std::string value = decode_bencoded_str
-        }
+            json value = decode_bencoded_value(encoded_value, index);
+            //std::cout<<key<<" : "<<value.dump()<<std::endl;
+            result[key] = value;
+        } 
+        index++; 
     }
+    return result;
 }
-*/
+
 json decode_bencoded_value(const std::string& encoded_value, size_t& index) {
-    if (std::isdigit(encoded_value[index])) {
-        // Example: "5:hello" -> "hello"
-        size_t colon_index = encoded_value.find(':');
-        if (colon_index != std::string::npos) {
-            std::string number_string = encoded_value.substr(index, colon_index);
-            int64_t number = std::atoll(number_string.c_str());
-            std::string str = encoded_value.substr(colon_index + 1, number);
-            return json(str);
-        } else {
-            throw std::runtime_error("Invalid encoded value: " + encoded_value);
-        }
-    } else if(encoded_value[index] == 'i' && encoded_value.back() == 'e') {
-            return decode_bencoded_integer(encoded_value, index);
+    if(std::isdigit(encoded_value[index])) {
+        return json(decode_bencoded_string(encoded_value, index));
+    } else if(encoded_value[index] == 'i') {
+        return decode_bencoded_integer(encoded_value, index);
     } else if(encoded_value[index] == 'l') {
         return decode_bencoded_list(encoded_value, index);
+    } else if(encoded_value[index] == 'd') {
+        return decode_bencoded_dictionary(encoded_value, index);
     } else {
-        throw std::runtime_error("Unhandled encoded value: " + encoded_value);
+        throw std::runtime_error("Invalid command.");
     }
 }
 
