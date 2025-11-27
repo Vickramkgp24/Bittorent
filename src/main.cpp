@@ -8,6 +8,63 @@
 
 using json = nlohmann::json;
 
+std::string decode_bencoded_string(const std::string& encoded_value, size_t& index) {
+    
+    std::string result = "";
+    while(std::isdigit(encoded_value[index])) {
+        result += encoded_value[index];
+        index++;
+    }
+
+    size_t length = std::stoll(result.c_str());
+    result = "";
+    index++;
+
+    while(length--) {
+        result += encoded_value[index];
+        index++;
+    }
+    return result;
+}
+
+json decode_bencoded_integer(const std::string& encoded_value, size_t& index) {
+    std::string num = "";
+    if(encoded_value[index] == 'i') {
+        index++;
+        while(encoded_value[index] != 'e') {
+            num += encoded_value[index];
+            index++;
+        }
+        index++;
+    } 
+    return json(std::atoll(num.c_str()));
+
+}
+
+json decode_bencoded_list(const std::string& encoded_value, size_t& index) {
+    
+    json result = json::array();
+    if(encoded_value[index] == 'l') {
+        index++;
+        while(encoded_value[index] != 'e') {
+            if(std::isdigit(encoded_value[index])) {
+                std::string str = decode_bencoded_string(encoded_value, index);
+                result.push_back(str);
+            } else if(encoded_value[index] == 'i') {
+                json integer = decode_bencoded_integer(encoded_value, index);
+                result.push_back(integer);
+            } else if(encoded_value[index] == 'l') {
+                json res = decode_bencoded_list(encoded_value, index);
+                result.push_back(res);
+            } else {
+                throw std::runtime_error("Invalid list encoding at index: " + std::to_string(index));
+            }
+        }
+        index++;
+    }
+    return result;
+}
+
 json decode_bencoded_value(const std::string& encoded_value) {
     if (std::isdigit(encoded_value[0])) {
         // Example: "5:hello" -> "hello"
@@ -22,7 +79,10 @@ json decode_bencoded_value(const std::string& encoded_value) {
         }
     } else if(encoded_value[0] == 'i' && encoded_value.back() == 'e') {
             return json(std::stoll((encoded_value.substr(1, encoded_value.size()-2))));
-        } else {
+    } else if(encoded_value[0] == 'l') {
+        size_t index = 0;
+        return decode_bencoded_list(encoded_value, index);
+    } else {
         throw std::runtime_error("Unhandled encoded value: " + encoded_value);
     }
 }
