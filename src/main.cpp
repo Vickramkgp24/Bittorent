@@ -65,21 +65,38 @@ json decode_bencoded_list(const std::string& encoded_value, size_t& index) {
     }
     return result;
 }
-/*
+
 json decode_bencoded_dictionary(const std::string& encoded_value, size_t& index) {
     json result = json::object();
     if(encoded_value[index] == 'd') {
         index++;
-        if(encoded_value[index] == 'e') {
-            index++;
-            return result;
-        } else if(std::isdigit(encoded_value[index])) {
-            std::string key = decode_bencoded_string(encoded_value, index);
-            std::string value = decode_bencoded_str
+        while(encoded_value[index] != 'e') {
+            if(std::isdigit(encoded_value[index])) {
+                std::string key = decode_bencoded_string(encoded_value, index);
+                if(std::isdigit(encoded_value[index])) {
+                    std::string str = decode_bencoded_string(encoded_value, index);
+                    result[key] = str;
+                } else if(encoded_value[index] == 'i') {
+                    json integer = decode_bencoded_integer(encoded_value, index);
+                    result[key] = integer;
+                } else if(encoded_value[index] == 'l') {
+                    json list = decode_bencoded_list(encoded_value, index);
+                    result[key] = list;
+                } else if(encoded_value[index] == 'd') {
+                    json dict = decode_bencoded_dictionary(encoded_value, index);
+                    result[key] = dict;
+                } else {
+                    throw std::runtime_error("Invalid dictionary value encoding at index: " + std::to_string(index));
+                }
+            } else {
+                throw std::runtime_error("Invalid dictionary key encoding at index: " + std::to_string(index));
+            }
         }
+        index++;
     }
+    return result;
 }
-*/
+
 json decode_bencoded_value(const std::string& encoded_value, size_t& index) {
     if (std::isdigit(encoded_value[index])) {
         // Example: "5:hello" -> "hello"
@@ -96,6 +113,8 @@ json decode_bencoded_value(const std::string& encoded_value, size_t& index) {
             return decode_bencoded_integer(encoded_value, index);
     } else if(encoded_value[index] == 'l') {
         return decode_bencoded_list(encoded_value, index);
+    } else if(encoded_value[index] == 'd') {
+        return decode_bencoded_dictionary(encoded_value, index);
     } else {
         throw std::runtime_error("Unhandled encoded value: " + encoded_value);
     }
