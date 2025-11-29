@@ -3,6 +3,8 @@
 #include <vector>
 #include <cctype>
 #include <cstdlib>
+#include<fstream>
+#include<filesystem>
 
 #include "lib/nlohmann/json.hpp"
 
@@ -126,6 +128,20 @@ int main(int argc, char* argv[]) {
         size_t index = 0;
         json decoded_value = decode_bencoded_value(encoded_value, index);
         std::cout << decoded_value.dump() << std::endl;
+    } else if(command == "info") {
+        std::string filename = argv[2];
+        std::ifstream file(filename, std::ios::binary);
+        std::filesystem::path p{argv[2]};
+
+        std::string info(std::filesystem::file_size(p), '_');
+        file.read(info.data(), std::filesystem::file_size(p));
+        size_t index = 0;
+        json torrent_info = decode_bencoded_value(info, index);
+        
+        std::cout<<"Tracker URL: "<<torrent_info["announce"].dump().substr(1, torrent_info["announce"].size()-2)<<std::endl;
+        std::cout<<"Length: "<<torrent_info["info"]["length"]<<std::endl;
+
+
     } else {
         std::cerr << "unknown command: " << command << std::endl;
         return 1;
