@@ -7,6 +7,7 @@
 #include<filesystem>
 
 #include "lib/nlohmann/json.hpp"
+#include "lib/sha1.hpp"
 
 using json = nlohmann::json;
 
@@ -47,7 +48,6 @@ json decode_bencoded_integer(const std::string& encoded_value, size_t& index) {
         index++;
     } 
     return json(std::atoll(num.c_str()));
-
 }
 
 json decode_bencoded_list(const std::string& encoded_value, size_t& index) {
@@ -103,6 +103,29 @@ json decode_bencoded_value(const std::string& encoded_value, size_t& index) {
     }
 }
 
+std::string json_to_bencode(const json& j) {
+    std::ostringstream os;
+    if (j.is_object()) {
+        os << 'd';
+        for(auto& el:j.items()) {
+            os << el.key().size() << ':' << el.key() << json_to_bencode(el.value());
+        }
+        os << 'e';
+    } else if (j.is_array()) {
+        os << 'l';
+        for(const json& item : j) {
+            os << json_to_bencode(item);
+        }
+        os << 'e';
+    } else if (j.is_number_integer()) {
+        os << 'i' << j.get<int>() << 'e';
+    } else if (j.is_string()) {
+        const std::string& value = j.get<std::string>();
+        os << value.size() << ':' << value;
+    }
+    return os.str();
+}
+
 int main(int argc, char* argv[]) {
     // Flush after every std::cout / std::cerr
     std::cout << std::unitbuf;
@@ -141,6 +164,12 @@ int main(int argc, char* argv[]) {
         std::cout<<"Tracker URL: "<<torrent_info["announce"].dump().substr(1, torrent_info["announce"].size()-2)<<std::endl;
         std::cout<<"Length: "<<torrent_info["info"]["length"]<<std::endl;
 
+        std::string bencoded_info = json_to_bencode(torrent_info["info"]);
+
+        SHA1 sha1;
+        sha1.update(bencoded_info);
+        std::string info_hash = sha1.final();
+        std::cout << "Info Hash: " << info_hash << std::endl;
 
     } else {
         std::cerr << "unknown command: " << command << std::endl;
