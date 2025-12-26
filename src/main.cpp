@@ -3,8 +3,9 @@
 #include <vector>
 #include <cctype>
 #include <cstdlib>
-#include<fstream>
-#include<filesystem>
+#include <fstream>
+#include <filesystem>
+#include <format>
 
 #include "lib/nlohmann/json.hpp"
 #include "lib/sha1.hpp"
@@ -169,8 +170,20 @@ int main(int argc, char* argv[]) {
         SHA1 sha1;
         sha1.update(bencoded_info);
         std::string info_hash = sha1.final();
-        std::cout << "Info Hash: " << info_hash << std::endl;
+        std::cout << "Info Hash: " ;
+        for(int i=0;i<info_hash.size();i++) {
+            std::cout << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(info_hash[i]);
+        }
 
+        std::cout << std::endl;
+        std::cout << "Piece Length: " << torrent_info["info"]["piece length"] << std::endl;
+        std::string pieces = torrent_info["info"]["pieces"].get<std::string>();
+        std::cout << "Piece Hashes: " << std::endl;
+        for(int i=0;i<pieces.size();i++) {
+            std::cout << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(static_cast<unsigned char>(pieces[i]));
+            if((i+1) % 20 == 0)
+                std::cout << std::endl;
+        }
     } else {
         std::cerr << "unknown command: " << command << std::endl;
         return 1;
