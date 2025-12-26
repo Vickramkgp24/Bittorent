@@ -179,7 +179,7 @@ int main(int argc, char* argv[]) {
         for(int i=0;i<pieces.size();i++) {
             std::cout << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(static_cast<unsigned char>(pieces[i]));
             if((i+1) % 20 == 0)
-                std::cout << std::endl;
+                std::cout<< std::endl;
         }
     } else {
         std::cerr << "unknown command: " << command << std::endl;
