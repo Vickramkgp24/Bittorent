@@ -170,12 +170,9 @@ int main(int argc, char* argv[]) {
         SHA1 sha1;
         sha1.update(bencoded_info);
         std::string info_hash = sha1.final();
-        std::cout << "Info Hash: " ;
-        for(int i=0;i<info_hash.size();i++) {
-            std::cout << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(info_hash[i]);
-        }
+        std::cout << "Info Hash: " << info_hash << std::endl;
 
-        std::cout << std::endl;
+        //std::cout << std::endl;
         std::cout << "Piece Length: " << torrent_info["info"]["piece length"] << std::endl;
         std::string pieces = torrent_info["info"]["pieces"].get<std::string>();
         std::cout << "Piece Hashes: " << std::endl;
