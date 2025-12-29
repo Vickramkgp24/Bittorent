@@ -105,7 +105,7 @@ int main(int argc, char* argv[]) {
         SHA1 sha1;
         json bencoded_info = json_to_bencode(decoded_value["info"]);
         sha1.update(bencoded_info);
-        std::string info_hash = sha1.final_binary();
+        std::string info_hash = sha1.final();
 
         httplib::Params params{
             {"info_hash", std::move(info_hash)},
@@ -125,7 +125,7 @@ int main(int argc, char* argv[]) {
             return 1;
         }
         std::string const &response_body = res->body;
-        json decode_response_body = decode_bencoded_value(response_body);
+        json decode_response_body = decode_bencoded_value(response_body, index);
         std::string const &peers = decode_response_body.at("peers");
 
         for (size_t idx = 0; idx < peers.size(); idx += 6)
