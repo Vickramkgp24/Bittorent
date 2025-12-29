@@ -14,6 +14,16 @@
 
 using json = nlohmann::json;
 
+std::string hex_to_bytes(const std::string& hex) {
+    std::string bytes;
+    for (size_t i = 0; i < hex.length(); i += 2) {
+        std::string byteString = hex.substr(i, 2);
+        char byte = (char)strtol(byteString.c_str(), NULL, 16);
+        bytes.push_back(byte);
+    }
+    return bytes;
+}
+
 int main(int argc, char* argv[]) {
     // Flush after every std::cout / std::cerr
     std::cout << std::unitbuf;
@@ -105,7 +115,7 @@ int main(int argc, char* argv[]) {
         SHA1 sha1;
         json bencoded_info = json_to_bencode(decoded_value["info"]);
         sha1.update(bencoded_info);
-        std::string info_hash = sha1.final();
+        std::string info_hash = hex_to_bytes(sha1.final());
 
         httplib::Params params{
             {"info_hash", std::move(info_hash)},
