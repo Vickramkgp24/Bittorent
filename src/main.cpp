@@ -141,6 +141,7 @@ int main(int argc, char* argv[]) {
         for (size_t idx = 0; idx < peers.size(); idx += 6)
         {
             const unsigned char *p = reinterpret_cast<const unsigned char *>(peers.data() + idx);
+            if (!p) continue;
             uint16_t port = (static_cast<uint16_t>(p[4]) << 8) | p[5]; // network byte order
             std::cout << static_cast<int>(p[0]) << '.'
                       << static_cast<int>(p[1]) << '.'
