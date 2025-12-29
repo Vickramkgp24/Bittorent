@@ -6,126 +6,13 @@
 #include <fstream>
 #include <filesystem>
 #include <format>
+#include <httplib.h>
 
+#include "bendecode.hpp"
 #include "lib/nlohmann/json.hpp"
 #include "lib/sha1.hpp"
 
 using json = nlohmann::json;
-
-json decode_bencoded_value(const std::string& encoded_value, size_t& index);
-json decode_bencoded_dictionary(const std::string& encoded_value, size_t& index);
-json decode_bencoded_integer(const std::string& encoded_value, size_t& index);
-json decode_bencoded_list(const std::string& encoded_value, size_t& index);
-std::string decode_bencoded_string(const std::string& encoded_value, size_t& index);
-
-std::string decode_bencoded_string(const std::string& encoded_value, size_t& index) {
-    
-    std::string result = "";
-    while(std::isdigit(encoded_value[index])) {
-        result += encoded_value[index];
-        index++;
-    }
-
-    size_t length = std::stoll(result.c_str());
-    result = "";
-    index++;
-
-    while(length--) {
-        result += encoded_value[index];
-        index++;
-    }
-    return result;
-}
-
-
-json decode_bencoded_integer(const std::string& encoded_value, size_t& index) {
-    std::string num = "";
-    if(encoded_value[index] == 'i') {
-        index++;
-        while(encoded_value[index] != 'e') {
-            num += encoded_value[index];
-            index++;
-        }
-        index++;
-    } 
-    return json(std::atoll(num.c_str()));
-}
-
-json decode_bencoded_list(const std::string& encoded_value, size_t& index) {
-    
-    json result = json::array();
-    if(encoded_value[index] == 'l') {
-        index++;
-        while(encoded_value[index] != 'e') {
-            if(std::isdigit(encoded_value[index])) {
-                std::string str = decode_bencoded_string(encoded_value, index);
-                result.push_back(str);
-            } else if(encoded_value[index] == 'i') {
-                json integer = decode_bencoded_integer(encoded_value, index);
-                result.push_back(integer);
-            } else if(encoded_value[index] == 'l') {
-                json res = decode_bencoded_list(encoded_value, index);
-                result.push_back(res);
-            } else {
-                throw std::runtime_error("Invalid list encoding at index: " + std::to_string(index));
-            }
-        }
-        index++;
-    }
-    return result;
-}
-
-json decode_bencoded_dictionary(const std::string& encoded_value, size_t& index) {
-    json result = json::object();
-    if(encoded_value[index] == 'd') {
-        index++;
-        while(encoded_value[index] != 'e') {
-            std::string key = decode_bencoded_string(encoded_value, index);
-            json value = decode_bencoded_value(encoded_value, index);
-            //std::cout<<key<<" : "<<value.dump()<<std::endl;
-            result[key] = value;
-        } 
-        index++; 
-    }
-    return result;
-}
-
-json decode_bencoded_value(const std::string& encoded_value, size_t& index) {
-    if(std::isdigit(encoded_value[index])) {
-        return json(decode_bencoded_string(encoded_value, index));
-    } else if(encoded_value[index] == 'i') {
-        return decode_bencoded_integer(encoded_value, index);
-    } else if(encoded_value[index] == 'l') {
-        return decode_bencoded_list(encoded_value, index);
-    } else if(encoded_value[index] == 'd') {
-        return decode_bencoded_dictionary(encoded_value, index);
-    } else {
-        throw std::runtime_error("Invalid command.");
-    }
-}
-
-std::string json_to_bencode(const json& j) {
-    std::ostringstream os;
-    if (j.is_object()) {
-        os << 'd';
-        for(auto& el:j.items()) {
-            os << el.key().size() << ':' << el.key() << json_to_bencode(el.value());
-        }
-        os << 'e';
-    } else if (j.is_array()) {
-        os << 'l';
-        for(const json& item : j) {
-            os << json_to_bencode(item);
-        }
-        os << 'e';
-    } else if (j.is_number_integer()) {
-        os << 'i' << j.get<int>() << 'e';
-    } else if (j.is_string()) {
-        const std::string& value = j.get<std::string>();
-        os << value.size() << ':' << value;
-    }
-    return os.str();
-}
 
 int main(int argc, char* argv[]) {
     // Flush after every std::cout / std::cerr
@@ -181,6 +68,78 @@ int main(int argc, char* argv[]) {
             if((i+1) % 20 == 0)
                 std::cout<< std::endl;
         }
+    } else if(command == "peers") {
+
+        if(argc < 3) {
+            std::cerr << "Usage: " << argv[0] << "peers <toorent_file>" << std::endl;
+        }
+
+        std::string torrent_file_path = argv[2];
+        std::ifstream in(torrent_file_path, std::ios::binary);
+
+        auto encoded_value = std::string(std::istreambuf_iterator<char>(in),
+                                         std::istreambuf_iterator<char>());
+        
+        size_t index = 0;
+        json decoded_value = decode_bencoded_value(encoded_value, index);
+
+        std::string const &tracker_url = decoded_value.at("announce").get_ref<std::string const &>();
+
+        std::string url = tracker_url;
+        auto scheme_pos = url.find("://");
+        auto rest = (scheme_pos == std::string::npos) ? url : url.substr(scheme_pos+3);
+        auto slash_pos = rest.find('/');
+        auto hostport = rest.substr(0, slash_pos);
+        std::string path = (slash_pos == std::string::npos) ? "/" : rest.substr(slash_pos);
+
+        std::string host = hostport;
+        int port = 80;
+
+        if (auto colon = hostport.find(':'); colon != std::string::npos) {
+            host = hostport.substr(0, colon);
+            port = std::stoi(hostport.substr(colon + 1));
+        }
+
+        httplib::Client cli(host, port);
+
+        SHA1 sha1;
+        json bencoded_info = json_to_bencode(decoded_value["info"]);
+        sha1.update(bencoded_info);
+        std::string info_hash = sha1.final_binary();
+
+        httplib::Params params{
+            {"info_hash", std::move(info_hash)},
+            {"peer_id", "jfkeb1o2pubfjeb 1u49"},
+            {"port", "6881"},
+            {"uploaded", "0"},
+            {"downloaded", "0"},
+            {"left", std::to_string(decoded_value.at("info").at("length").get<int64_t>())},
+            {"compact", "1"}
+        };
+
+        httplib::Headers headers{};
+        httplib::Result res = cli.Get(path.c_str(), params, headers);
+        if(!res) {
+            auto err = res.error();
+            std::cerr << "request failed: " << httplib::to_string(err) << std::endl;
+            return 1;
+        }
+        std::string const &response_body = res->body;
+        json decode_response_body = decode_bencoded_value(response_body);
+        std::string const &peers = decode_response_body.at("peers");
+
+        for (size_t idx = 0; idx < peers.size(); idx += 6)
+        {
+            const unsigned char *p = reinterpret_cast<const unsigned char *>(peers.data() + idx);
+            uint16_t port = (static_cast<uint16_t>(p[4]) << 8) | p[5]; // network byte order
+            std::cout << static_cast<int>(p[0]) << '.'
+                      << static_cast<int>(p[1]) << '.'
+                      << static_cast<int>(p[2]) << '.'
+                      << static_cast<int>(p[3]) << ':'
+                      << port << std::endl;
+        }
+
+
     } else {
         std::cerr << "unknown command: " << command << std::endl;
         return 1;
