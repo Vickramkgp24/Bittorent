@@ -135,6 +135,7 @@ int main(int argc, char* argv[]) {
             return 1;
         }
         std::string const &response_body = res->body;
+        index = 0;
         json decode_response_body = decode_bencoded_value(response_body, index);
         std::string const &peers = decode_response_body.at("peers");
 
