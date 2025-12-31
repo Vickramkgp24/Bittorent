@@ -6,6 +6,9 @@
 #include <fstream>
 #include <filesystem>
 #include <format>
+#include <sys/socket.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
 
 #include "httplib.h"
 #include "bendecode.hpp"
@@ -22,6 +25,40 @@ std::string hex_to_bytes(const std::string& hex) {
         bytes.push_back(byte);
     }
     return bytes;
+}
+
+std::string bin_to_hex(const std::string& binary) {
+    std::stringstream buff;
+    for (int i = 0; i < binary.size(); ++i)
+        buff << std::hex << std::setw(2) << std::setfill('0')
+             << (int)static_cast<unsigned char>(binary[i]);
+    return buff.str();
+}
+
+std::string makePeerHandshake(const std::string& hashBin, const std::string& peerIp, size_t peerPort) {
+    const std::string protocol = "BitTorrent protocol";
+    unint8_t protocol_len = protocol.size();
+    std::string message;
+    message.push_back(protocol_len);
+    message += protocol;
+    message.append(8, static_cast<char>(0));
+    message.append(hashBin);
+    message += "01234567890123456789";
+
+    auto sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (sock < 0) {
+        std::cerr << "Socket was not set up";
+    }
+    sockaddr_in addr;
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(peerPort);
+    inet_pton(AF_INET, peerIp.c_str(), &addr.sin_addr);
+    connect(sock, (sockaddr*)&addr, sizeof(addr));
+    send(sock, message.data(), message.size(), 0);
+    char buffer[68];
+    size_t n = recv(sock, buffer, sizeof(buffer), 0);
+    std::string their_peer_id(buffer + 48, buffer + 68);
+    return their_peer_id;
 }
 
 int main(int argc, char* argv[]) {
@@ -152,6 +189,27 @@ int main(int argc, char* argv[]) {
         }
 
 
+    } else if (command == "handshake") {
+        std::string filename = argv[2];
+        std::ifstream fin(filename, std::ios::binary);
+        std::ostringstream buffer;
+        buffer << fin.rdbuf();
+
+        size_t index = 0;
+        json decoded_value = decode_bencoded_value(buffer.str(), index);\
+
+        SHA1 sha1;
+        json bencoded_info = json_to_bencode(decoded_value["info"]);
+        sha1.update(bencoded_info);
+        std::string info_hash = hex_to_bytes(sha1.final());
+
+        std::string peerInfo = argv[3];
+        size_t peerIpos = peerInfo.find(':');
+        std::string peerIp = peerInfo.substr(0, peerIpos);
+        size_t peerPort = std::stoul(peerInfo.substr(peerIpos + 1));
+        auto theirId = makePeerHandshake(info_hash, peerIp, peerPort);
+
+        std::cout << "Peer ID: " << bin_to_hex(theirId) << std::endl;
     } else {
         std::cerr << "unknown command: " << command << std::endl;
         return 1;
