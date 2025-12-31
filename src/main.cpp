@@ -37,7 +37,7 @@ std::string bin_to_hex(const std::string& binary) {
 
 std::string makePeerHandshake(const std::string& hashBin, const std::string& peerIp, size_t peerPort) {
     const std::string protocol = "BitTorrent protocol";
-    unint8_t protocol_len = protocol.size();
+    uint8_t protocol_len = protocol.size();
     std::string message;
     message.push_back(protocol_len);
     message += protocol;
