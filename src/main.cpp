@@ -35,6 +35,60 @@ std::string bin_to_hex(const std::string& binary) {
     return buff.str();
 }
 
+std::string findpeers(std::string& torrent_file_path) {
+    std::ifstream in(torrent_file_path, std::ios::binary);
+    auto encoded_value = std::string(std::istreambuf_iterator<char>(in),
+                         std::istreambuf_iterator<char>());
+    size_t index = 0;
+    json decoded_value = decode_bencoded_value(encoded_value, index);
+
+    std::string const &tracker_url = decoded_value.at("announce").get_ref<std::string const &>();
+    std::string url = tracker_url;
+    auto scheme_pos = url.find("://");
+    auto rest = (scheme_pos == std::string::npos) ? url : url.substr(scheme_pos+3);
+    auto slash_pos = rest.find('/');
+    auto hostport = rest.substr(0, slash_pos);
+    std::string path = (slash_pos == std::string::npos) ? "/" : rest.substr(slash_pos);
+
+    std::string host = hostport;
+    int port = 80;
+
+    if (auto colon = hostport.find(':'); colon != std::string::npos) {
+            host = hostport.substr(0, colon);
+            port = std::stoi(hostport.substr(colon + 1));
+        }
+
+        httplib::Client cli(host, port);
+
+        SHA1 sha1;
+        json bencoded_info = json_to_bencode(decoded_value["info"]);
+        sha1.update(bencoded_info);
+        std::string info_hash = hex_to_bytes(sha1.final());
+
+        httplib::Params params{
+            {"info_hash", std::move(info_hash)},
+            {"peer_id", "jfkeb1o2pubfjeb 1u49"},
+            {"port", "6881"},
+            {"uploaded", "0"},
+            {"downloaded", "0"},
+            {"left", std::to_string(decoded_value.at("info").at("length").get<int64_t>())},
+            {"compact", "1"}
+        };
+        
+        httplib::Headers headers{};
+        httplib::Result res = cli.Get(path.c_str(), params, headers);
+        if(!res) {
+            auto err = res.error();
+            std::cerr << "request failed: " << httplib::to_string(err) << std::endl;
+            return "";
+        }
+        std::string const &response_body = res->body;
+        index = 0;
+        json decode_response_body = decode_bencoded_value(response_body, index);
+        std::string const &peers = decode_response_body.at("peers");
+        return peers;
+}
+
 std::string makePeerHandshake(const std::string& hashBin, const std::string& peerIp, size_t peerPort) {
     const std::string protocol = "BitTorrent protocol";
     uint8_t protocol_len = protocol.size();
@@ -60,6 +114,30 @@ std::string makePeerHandshake(const std::string& hashBin, const std::string& pee
     std::string their_peer_id(buffer + 48, buffer + 68);
     return their_peer_id;
 }
+
+std::string handshake_and_get_peerid(std::string& torrent_file_path, std::string peerInfo) {
+        std::ifstream fin(torrent_file_path, std::ios::binary);
+        std::ostringstream buffer;
+        buffer << fin.rdbuf();
+
+        size_t index = 0;
+        json decoded_value = decode_bencoded_value(buffer.str(), index);
+
+        SHA1 sha1;
+        json bencoded_info = json_to_bencode(decoded_value["info"]);
+        sha1.update(bencoded_info);
+        std::string info_hash = hex_to_bytes(sha1.final());
+
+        
+        size_t peerIpos = peerInfo.find(':');
+        std::string peerIp = peerInfo.substr(0, peerIpos);
+        size_t peerPort = std::stoul(peerInfo.substr(peerIpos + 1));
+        auto theirId = makePeerHandshake(info_hash, peerIp, peerPort);
+
+        return theirId;
+}
+
+
 
 int main(int argc, char* argv[]) {
     // Flush after every std::cout / std::cerr
@@ -122,60 +200,8 @@ int main(int argc, char* argv[]) {
         }
 
         std::string torrent_file_path = argv[2];
-        std::ifstream in(torrent_file_path, std::ios::binary);
-
-        auto encoded_value = std::string(std::istreambuf_iterator<char>(in),
-                                         std::istreambuf_iterator<char>());
-        
-        size_t index = 0;
-        json decoded_value = decode_bencoded_value(encoded_value, index);
-
-        std::string const &tracker_url = decoded_value.at("announce").get_ref<std::string const &>();
-
-        std::string url = tracker_url;
-        auto scheme_pos = url.find("://");
-        auto rest = (scheme_pos == std::string::npos) ? url : url.substr(scheme_pos+3);
-        auto slash_pos = rest.find('/');
-        auto hostport = rest.substr(0, slash_pos);
-        std::string path = (slash_pos == std::string::npos) ? "/" : rest.substr(slash_pos);
-
-        std::string host = hostport;
-        int port = 80;
-
-        if (auto colon = hostport.find(':'); colon != std::string::npos) {
-            host = hostport.substr(0, colon);
-            port = std::stoi(hostport.substr(colon + 1));
-        }
-
-        httplib::Client cli(host, port);
-
-        SHA1 sha1;
-        json bencoded_info = json_to_bencode(decoded_value["info"]);
-        sha1.update(bencoded_info);
-        std::string info_hash = hex_to_bytes(sha1.final());
-
-        httplib::Params params{
-            {"info_hash", std::move(info_hash)},
-            {"peer_id", "jfkeb1o2pubfjeb 1u49"},
-            {"port", "6881"},
-            {"uploaded", "0"},
-            {"downloaded", "0"},
-            {"left", std::to_string(decoded_value.at("info").at("length").get<int64_t>())},
-            {"compact", "1"}
-        };
-
-        httplib::Headers headers{};
-        httplib::Result res = cli.Get(path.c_str(), params, headers);
-        if(!res) {
-            auto err = res.error();
-            std::cerr << "request failed: " << httplib::to_string(err) << std::endl;
-            return 1;
-        }
-        std::string const &response_body = res->body;
-        index = 0;
-        json decode_response_body = decode_bencoded_value(response_body, index);
-        std::string const &peers = decode_response_body.at("peers");
-
+        std::string peers = findpeers(torrent_file_path);
+        if(peers == "") return 1;
         for (size_t idx = 0; idx < peers.size(); idx += 6)
         {
             const unsigned char *p = reinterpret_cast<const unsigned char *>(peers.data() + idx);
@@ -188,28 +214,17 @@ int main(int argc, char* argv[]) {
                       << port << std::endl;
         }
 
-
     } else if (command == "handshake") {
         std::string filename = argv[2];
-        std::ifstream fin(filename, std::ios::binary);
-        std::ostringstream buffer;
-        buffer << fin.rdbuf();
-
-        size_t index = 0;
-        json decoded_value = decode_bencoded_value(buffer.str(), index);\
-
-        SHA1 sha1;
-        json bencoded_info = json_to_bencode(decoded_value["info"]);
-        sha1.update(bencoded_info);
-        std::string info_hash = hex_to_bytes(sha1.final());
-
         std::string peerInfo = argv[3];
-        size_t peerIpos = peerInfo.find(':');
-        std::string peerIp = peerInfo.substr(0, peerIpos);
-        size_t peerPort = std::stoul(peerInfo.substr(peerIpos + 1));
-        auto theirId = makePeerHandshake(info_hash, peerIp, peerPort);
 
+        auto theirId = handshake_and_get_peerid(filename, peerInfo);
         std::cout << "Peer ID: " << bin_to_hex(theirId) << std::endl;
+
+    } else if (command == "download piece") {
+
+
+
     } else {
         std::cerr << "unknown command: " << command << std::endl;
         return 1;
