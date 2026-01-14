@@ -328,7 +328,7 @@ int main(int argc, char* argv[]) {
         auto theirId = handshake_and_get_peerid(filename, peerInfo, socket);
         std::cout << "Peer ID: " << bin_to_hex(theirId) << std::endl;
 
-    } else if (command == "download piece") {
+    } else if (command == "download_piece") {
         std::string output_path = argv[3];
         std::string torrent_path = argv[4];
         int piece_index = std::stoi(argv[5]);
