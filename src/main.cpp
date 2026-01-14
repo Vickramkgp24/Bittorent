@@ -233,7 +233,7 @@ void download_piece(std::string& torrent_path, std::string& output_path, int pie
         recv_all(socket, (uint8_t*)&recv_idx, 4);
         recv_all(socket, (uint8_t*)&recv_begin, 4);
 
-        int data_len = msg_len_resp - 7;
+        int data_len = msg_len_resp - 9;
         std::vector<uint8_t> block_data(data_len);
         recv_all(socket, block_data.data(), data_len);
 
