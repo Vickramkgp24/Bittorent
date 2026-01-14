@@ -17,6 +17,9 @@
 
 using json = nlohmann::json;
 
+long long file_length;
+int piece_length;
+
 std::string hex_to_bytes(const std::string& hex) {
     std::string bytes;
     for (size_t i = 0; i < hex.length(); i += 2) {
@@ -34,6 +37,17 @@ std::string bin_to_hex(const std::string& binary) {
              << (int)static_cast<unsigned char>(binary[i]);
     return buff.str();
 }
+
+void recv_all(int sock, uint8_t* buf, int n) {
+    int sum = 0;
+    while(sum < n) {
+        int r = recv(sock, buf + sum, n - sum, 0);
+        if(r <= 0) exit(1);
+        sum += r;
+    }
+}
+
+ 
 
 std::string findpeers(std::string& torrent_file_path) {
     std::ifstream in(torrent_file_path, std::ios::binary);
@@ -57,6 +71,10 @@ std::string findpeers(std::string& torrent_file_path) {
             host = hostport.substr(0, colon);
             port = std::stoi(hostport.substr(colon + 1));
         }
+
+        json info = decoded_value["info"];
+        file_length = info["length"].get<long long>();
+        piece_length = info["piece length"].get<int>();
 
         httplib::Client cli(host, port);
 
@@ -89,7 +107,7 @@ std::string findpeers(std::string& torrent_file_path) {
         return peers;
 }
 
-std::string makePeerHandshake(const std::string& hashBin, const std::string& peerIp, size_t peerPort) {
+std::string makePeerHandshake(const std::string& hashBin, const std::string& peerIp, size_t peerPort, auto& sock) {
     const std::string protocol = "BitTorrent protocol";
     uint8_t protocol_len = protocol.size();
     std::string message;
@@ -99,7 +117,7 @@ std::string makePeerHandshake(const std::string& hashBin, const std::string& pee
     message.append(hashBin);
     message += "01234567890123456789";
 
-    auto sock = socket(AF_INET, SOCK_STREAM, 0);
+    sock = socket(AF_INET, SOCK_STREAM, 0);
     if (sock < 0) {
         std::cerr << "Socket was not set up";
     }
@@ -115,7 +133,7 @@ std::string makePeerHandshake(const std::string& hashBin, const std::string& pee
     return their_peer_id;
 }
 
-std::string handshake_and_get_peerid(std::string& torrent_file_path, std::string peerInfo) {
+std::string handshake_and_get_peerid(std::string& torrent_file_path, std::string peerInfo, auto& sock) {
         std::ifstream fin(torrent_file_path, std::ios::binary);
         std::ostringstream buffer;
         buffer << fin.rdbuf();
@@ -132,11 +150,100 @@ std::string handshake_and_get_peerid(std::string& torrent_file_path, std::string
         size_t peerIpos = peerInfo.find(':');
         std::string peerIp = peerInfo.substr(0, peerIpos);
         size_t peerPort = std::stoul(peerInfo.substr(peerIpos + 1));
-        auto theirId = makePeerHandshake(info_hash, peerIp, peerPort);
+        auto theirId = makePeerHandshake(info_hash, peerIp, peerPort, sock);
 
         return theirId;
 }
 
+void download_piece(std::string& torrent_path, std::string& output_path, int piece_index) {
+    std::string peers = findpeers(torrent_path);
+    uint8_t a = peers[0], b = peers[1], c = peers[2], d = peers[3];
+    uint16_t p = ((uint8_t)peers[4] << 8) | (uint8_t) peers[5];
+    std::string ip = std::to_string(a) + "." + std::to_string(b) + "." + std::to_string(c) + "." + std::to_string(d);
+    int port = p;
+    std::string peerInfo = ip + ":" + std::to_string(port);
+    int socket = 0;
+    std::string peerId = handshake_and_get_peerid(torrent_path, peerInfo, socket);
+
+    uint32_t len_interested = htonl(1);
+    uint8_t id_interested = 2;
+    send(socket, &len_interested, 4, 0);
+    send(socket, &id_interested, 1, 0);
+
+
+    while(true) {
+        uint32_t msg_len;
+        recv_all(socket, (uint8_t*)&msg_len, 4);
+        msg_len = ntohl(msg_len);
+
+        if(msg_len == 0) continue;
+
+        uint8_t msg_id;
+        recv_all(socket, &msg_id, 1);
+
+        if(msg_id == 1) {
+            break;
+        } else {
+            std::vector<uint8_t> skip(msg_len-1);
+            recv_all(socket, skip.data(), msg_len-1);
+        }
+    }
+
+    int current_piece_size = piece_length;
+
+    int total_pieces = (file_length + piece_length - 1) / piece_length;
+    
+    if(piece_index == (total_pieces - 1)) {
+        int rem = file_length % piece_length;
+        if(rem != 0) current_piece_size = rem;
+    }
+
+    int block_size = 16 * 1024;
+    int downloaded = 0;
+    std::ofstream out(output_path, std::ios::binary);
+
+    while(downloaded < current_piece_size) {
+        int this_block_len = block_size;
+        if(current_piece_size - downloaded < block_size) {
+            this_block_len = current_piece_size - downloaded;
+        }
+
+        uint32_t msg_len_req = htonl(13);
+        uint8_t msg_req_id = 6;
+        uint32_t idx = htonl(piece_index);
+        uint32_t begin = htonl(downloaded);
+        uint32_t req_len = htonl(this_block_len);
+
+        send(socket, &msg_len_req, 4, 0);
+        send(socket, &msg_req_id, 1, 0);
+        send(socket, &idx, 4, 0);
+        send(socket, &begin, 4, 0);
+        send(socket, &req_len, 4, 0);
+
+        uint32_t msg_len_resp;
+        recv_all(socket, (uint8_t*)&msg_len_resp, 4);
+        msg_len_resp = ntohl(msg_len_resp);
+
+        uint8_t msg_id_resp;
+        recv_all(socket, (uint8_t*)&msg_id_resp, 1);
+
+        if(msg_id_resp != 7) exit(1);
+        
+        uint32_t recv_idx, recv_begin; 
+        recv_all(socket, (uint8_t*)&recv_idx, 4);
+        recv_all(socket, (uint8_t*)&recv_begin, 4);
+
+        int data_len = msg_len_resp - 7;
+        std::vector<uint8_t> block_data(data_len);
+        recv_all(socket, block_data.data(), data_len);
+
+        out.write((char*)block_data.data(), data_len);
+        downloaded += data_len;
+
+    }
+    close(socket);
+    out.close();
+}
 
 
 int main(int argc, char* argv[]) {
@@ -217,13 +324,17 @@ int main(int argc, char* argv[]) {
     } else if (command == "handshake") {
         std::string filename = argv[2];
         std::string peerInfo = argv[3];
-
-        auto theirId = handshake_and_get_peerid(filename, peerInfo);
+        int socket = 0;
+        auto theirId = handshake_and_get_peerid(filename, peerInfo, socket);
         std::cout << "Peer ID: " << bin_to_hex(theirId) << std::endl;
 
     } else if (command == "download piece") {
+        std::string output_path = argv[3];
+        std::string torrent_path = argv[4];
+        int piece_index = std::stoi(argv[5]);
 
-
+        download_piece(torrent_path, output_path, piece_index);
+        std::cout << "Piece " << piece_index << "downloaded to " << output_path << "\n"; 
 
     } else {
         std::cerr << "unknown command: " << command << std::endl;
