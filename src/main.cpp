@@ -47,6 +47,31 @@ void recv_all(int sock, uint8_t* buf, int n) {
     }
 }
 
+void mergePieces(std::string& output_path, size_t num_pieces) {
+    std::ofstream outfile(output_path, std::ios::binary);
+    if (!outfile.is_open()) {
+        std::cerr << "Failed to open output file for merging: " << output_path << std::endl;
+        return;
+    }
+
+    for (size_t piece_index = 0; piece_index < num_pieces; piece_index++) {
+        std::string piece_path = output_path + "_piece" + std::to_string(piece_index);
+        std::ifstream infile(piece_path, std::ios::binary);
+
+        if (!infile.is_open()) {
+            std::cerr << "Failed to open piece file " << piece_path << std::endl;
+            outfile.close();
+            return;
+        }
+
+        outfile << infile.rdbuf();
+
+        infile.close();
+        std::remove(piece_path.c_str());
+    }
+    outfile.close();
+}
+
  
 
 std::string findpeers(std::string& torrent_file_path) {
@@ -335,6 +360,34 @@ int main(int argc, char* argv[]) {
 
         download_piece(torrent_path, output_path, piece_index);
         std::cout << "Piece " << piece_index << "downloaded to " << output_path << "\n"; 
+
+    } else if(command == "download") {
+        if (argc < 4) {
+            std::cout << "Usage: " << argv[0] << " download -o <output_path> <torrent_path>" << std::endl;
+            return 1;
+        }
+        std::string output_path = argv[3];
+        std::string torrent_path = argv[4];
+
+        std::ifstream infile(torrent_path, std::ios::binary);
+        std::ostringstream buffer;
+        buffer << infile.rdbuf();
+
+        size_t index = 0;
+        json decoded_data = decode_bencoded_value(buffer.str(), index);
+
+        json info = decoded_data["info"];
+        file_length = info["length"].get<long long>();
+        piece_length = info["piece length"].get<int>();
+
+        size_t total_pieces = (file_length + piece_length - 1) / piece_length;
+
+        for(size_t piece = 0; piece < total_pieces; piece++) {
+            std::string piece_path = output_path + "_piece" + std::to_string(piece);
+            download_piece(torrent_path, piece_path, piece);
+        }
+
+        mergePieces(output_path, total_pieces);
 
     } else {
         std::cerr << "unknown command: " << command << std::endl;
